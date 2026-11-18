@@ -1,0 +1,1 @@
+{"mcpServers":{"cmc-market-agent":{"args":["/absolute/path/to/cmc-agents/dist/server.js"],"command":"node","env":{"CMC_API_KEY":"PASTE_YOUR_CMC_API_KEY_HERE"}}}}
