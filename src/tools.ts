@@ -12,13 +12,14 @@
  *   search_coin        → /v1/cryptocurrency/map
  *   get_ohlcv          → /v2/cryptocurrency/ohlcv/historical
  *   get_global_metrics → /v1/global-metrics/quotes/latest
- *   get_fear_greed     → /v1/global-metrics/quotes/fear-greed/latest
+ *   get_fear_greed     → /v3/fear-and-greed/latest
  *   get_market_brief   → composes the above into one digest (no extra call)
  */
 import type { Config } from "./config.js";
 import { dataSourceLabel } from "./config.js";
 import {
   CmcClient,
+  PlanGatedError,
   type CmcError,
   type FearGreed,
   type GainersLosers,
@@ -44,6 +45,8 @@ export interface ToolResult<T> {
   data_source: DataSource;
   /** Present only in mock mode — the numbers are fixed demo snapshots. */
   mock_notice?: string;
+  /** Present when the data was derived (not from the tool's native endpoint). */
+  note?: string;
   data: T;
   /** Raw CMC status block passthrough (live mode only). */
   credit_count?: number;
@@ -78,6 +81,9 @@ export class CmcTools {
     try {
       return wrap(this.cfg, await fn());
     } catch (err) {
+      // Plan-gating is a fact about the key, not a request failure:
+      // let callers decide (fallback or honest note) instead of hiding it.
+      if (err instanceof PlanGatedError) throw err;
       const e = err as CmcError;
       throw new Error(
         `CMC request failed (${e.message}). ` +
@@ -101,13 +107,19 @@ export class CmcTools {
   }
 
   /** /v1/cryptocurrency/listings/latest */
-  async getListings(limit = 10, convert = this.cfg.convert): Promise<ToolResult<Listing[]>> {
+  async getListings(
+    limit = 10,
+    convert = this.cfg.convert,
+    sort = "market_cap",
+    sortDir: "asc" | "desc" = "desc",
+  ): Promise<ToolResult<Listing[]>> {
     const n = Math.min(Math.max(limit, 1), 100);
     return this.liveOr(MOCK_LISTINGS.slice(0, n), () =>
       this.client.get<Listing[]>("/v1/cryptocurrency/listings/latest", {
         limit: n,
         convert,
-        sort: "market_cap",
+        sort,
+        sort_dir: sortDir,
       }),
     );
   }
@@ -120,18 +132,63 @@ export class CmcTools {
     );
   }
 
-  /** /v1/cryptocurrency/trending/gainers-losers */
+  /**
+   * /v1/cryptocurrency/trending/gainers-losers — with a live fallback.
+   * The native endpoint is plan-gated (CMC error 1006) on the free Basic
+   * plan, so on 1006 the same ranking is derived from listings/latest
+   * (an endpoint on every plan): the top-200 coins by market cap, sorted
+   * by the requested period's percent change. The numbers are live CMC
+   * data; only the ranking is computed here, and the result says so.
+   */
   async getGainersLosers(
     limit = 10,
     timePeriod: "1h" | "24h" | "7d" | "30d" = "24h",
   ): Promise<ToolResult<GainersLosers>> {
     const n = Math.min(Math.max(limit, 1), 20);
-    return this.liveOr(MOCK_GAINERS_LOSERS, () =>
-      this.client.get<GainersLosers>("/v1/cryptocurrency/trending/gainers-losers", {
-        limit: n,
-        time_period: timePeriod,
-      }),
-    );
+    if (this.cfg.mock) return wrap(this.cfg, MOCK_GAINERS_LOSERS);
+    try {
+      const data = await this.client.get<GainersLosers>(
+        "/v1/cryptocurrency/trending/gainers-losers",
+        { limit: n, time_period: timePeriod },
+      );
+      return wrap(this.cfg, data);
+    } catch (err) {
+      if (!(err instanceof PlanGatedError)) {
+        const e = err as CmcError;
+        throw new Error(
+          `CMC request failed (${e.message}). ` +
+            `Check CMC_API_KEY and your plan's call credits.`,
+        );
+      }
+      const sortField = {
+        "1h": "percent_change_1h",
+        "24h": "percent_change_24h",
+        "7d": "percent_change_7d",
+        "30d": "percent_change_30d",
+      }[timePeriod];
+      const [desc, asc] = await Promise.all([
+        this.client.get<Listing[]>("/v1/cryptocurrency/listings/latest", {
+          limit: 200,
+          convert: this.cfg.convert,
+          sort: sortField,
+          sort_dir: "desc",
+        }),
+        this.client.get<Listing[]>("/v1/cryptocurrency/listings/latest", {
+          limit: 200,
+          convert: this.cfg.convert,
+          sort: sortField,
+          sort_dir: "asc",
+        }),
+      ]);
+      const result = wrap(this.cfg, {
+        gainers: desc.slice(0, n) as unknown as TrendingCoin[],
+        losers: asc.slice(0, n) as unknown as TrendingCoin[],
+      });
+      result.note =
+        `Derived from listings/latest (top-200 by market cap, sorted by ${timePeriod} change): ` +
+        `the native trending/gainers-losers endpoint is plan-gated (CMC error 1006) on this key's plan.`;
+      return result;
+    }
   }
 
   /** /v1/cryptocurrency/map — resolve a symbol/name to CMC id(s). */
@@ -194,19 +251,56 @@ export class CmcTools {
     });
   }
 
-  /** /v1/global-metrics/quotes/latest */
+  /**
+   * /v1/global-metrics/quotes/latest — the live shape is nested:
+   * totals live under `data.quote.<convert>` as plain numbers, while
+   * dominance/counts sit at the top of `data`. The flat GlobalMetrics
+   * shape the callers use is built from both halves here.
+   */
   async getGlobalMetrics(convert = this.cfg.convert): Promise<ToolResult<GlobalMetrics>> {
     return this.liveOr(MOCK_GLOBAL, async () => {
-      const data = await this.client.get<GlobalMetrics>("/v1/global-metrics/quotes/latest", { convert });
-      return data;
+      const raw = await this.client.get<{
+        quote: Record<string, { total_market_cap: number; total_volume_24h: number; last_updated: string }>;
+        btc_dominance: number;
+        eth_dominance: number;
+        active_cryptocurrencies: number;
+        active_exchanges: number;
+        last_updated: string;
+      }>("/v1/global-metrics/quotes/latest", { convert });
+      const q = raw.quote[convert] ?? raw.quote.USD;
+      return {
+        total_market_cap: { [convert]: q.total_market_cap },
+        total_volume_24h: { [convert]: q.total_volume_24h },
+        btc_dominance: raw.btc_dominance,
+        eth_dominance: raw.eth_dominance,
+        active_cryptocurrencies: raw.active_cryptocurrencies,
+        active_exchanges: raw.active_exchanges,
+        last_updated: raw.last_updated ?? q.last_updated,
+      };
     });
   }
 
-  /** /v1/global-metrics/quotes/fear-greed/latest */
+  /**
+   * /v3/fear-and-greed/latest — the v1 path
+   * (/v1/global-metrics/quotes/fear-greed/latest) 404s; v3 returns a single
+   * object (not an array) with `update_time` instead of `timestamp`, so it
+   * is normalised to the one-element FearGreed[] every caller expects.
+   */
   async getFearGreed(limit = 1): Promise<ToolResult<FearGreed[]>> {
-    return this.liveOr(MOCK_FEAR_GREED, () =>
-      this.client.get<FearGreed[]>("/v1/global-metrics/quotes/fear-greed/latest", { limit }),
-    );
+    return this.liveOr(MOCK_FEAR_GREED, async () => {
+      const d = await this.client.get<{
+        value: number;
+        value_classification: string;
+        update_time: string;
+      }>("/v3/fear-and-greed/latest", { limit });
+      return [
+        {
+          value: d.value,
+          value_classification: d.value_classification,
+          timestamp: d.update_time,
+        },
+      ];
+    });
   }
 
   /**

@@ -13,6 +13,7 @@
  * MCP client can drive the agent with a real LLM instead of this router.
  */
 import { loadConfig } from "./config.js";
+import { PlanGatedError } from "./cmc.js";
 import { CmcTools } from "./tools.js";
 
 const cfg = loadConfig();
@@ -124,11 +125,20 @@ async function ask(question: string): Promise<void> {
       return;
     }
     case "trending": {
-      const r = await tools.getTrending();
-      console.log("Trending on CoinMarketCap:");
-      r.data.forEach((c, i) => {
-        console.log(`  ${i + 1}. ${c.name} (${c.symbol}) — ${fmtUsd(c.quote.USD.price)} (${fmtPct(c.quote.USD.percent_change_24h)} 24h)`);
-      });
+      try {
+        const r = await tools.getTrending();
+        console.log("Trending on CoinMarketCap:");
+        r.data.forEach((c, i) => {
+          console.log(`  ${i + 1}. ${c.name} (${c.symbol}) — ${fmtUsd(c.quote.USD.price)} (${fmtPct(c.quote.USD.percent_change_24h)} 24h)`);
+        });
+      } catch (err) {
+        if (err instanceof PlanGatedError) {
+          console.log(`⚠️  ${err.message}`);
+          console.log("   Ask for top gainers/losers instead — those are derived live from listings on any plan.");
+          return;
+        }
+        throw err;
+      }
       return;
     }
     case "movers": {
@@ -155,14 +165,23 @@ async function ask(question: string): Promise<void> {
       return;
     }
     case "ohlcv": {
-      const r = await tools.getOhlcv(intent.symbol, intent.days);
-      console.log(`${intent.symbol} — daily candles, last ${intent.days} days:`);
-      for (const c of r.data.candles) {
-        console.log(`  ${c.time_open.slice(0, 10)}  O ${fmtUsd(c.open)}  H ${fmtUsd(c.high)}  L ${fmtUsd(c.low)}  C ${fmtUsd(c.close)}`);
+      try {
+        const r = await tools.getOhlcv(intent.symbol, intent.days);
+        console.log(`${intent.symbol} — daily candles, last ${intent.days} days:`);
+        for (const c of r.data.candles) {
+          console.log(`  ${c.time_open.slice(0, 10)}  O ${fmtUsd(c.open)}  H ${fmtUsd(c.high)}  L ${fmtUsd(c.low)}  C ${fmtUsd(c.close)}`);
+        }
+        const first = r.data.candles[0]?.close;
+        const last = r.data.candles[r.data.candles.length - 1]?.close;
+        if (first && last) console.log(`  Period change: ${fmtPct(((last - first) / first) * 100)}`);
+      } catch (err) {
+        if (err instanceof PlanGatedError) {
+          console.log(`⚠️  ${err.message}`);
+          console.log("   Price history needs a higher plan; current price and 24h/7d change still work — ask \"price of BTC\".");
+          return;
+        }
+        throw err;
       }
-      const first = r.data.candles[0]?.close;
-      const last = r.data.candles[r.data.candles.length - 1]?.close;
-      if (first && last) console.log(`  Period change: ${fmtPct(((last - first) / first) * 100)}`);
       return;
     }
     case "unknown":

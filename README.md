@@ -80,17 +80,23 @@ it will call the tools instead of guessing.
 |---|---|---|
 | `get_quote` | `/v1/cryptocurrency/quotes/latest` | Price, 24h/7d change, volume, market cap for 1+ symbols |
 | `get_listings` | `/v1/cryptocurrency/listings/latest` | Top coins ranked by market cap |
-| `get_trending` | `/v1/cryptocurrency/trending/latest` | Coins trending on CMC right now |
-| `get_gainers_losers` | `/v1/cryptocurrency/trending/gainers-losers` | Top gainers / losers (1h, 24h, 7d, 30d) |
+| `get_trending` | `/v1/cryptocurrency/trending/latest` | Coins trending on CMC right now *(plan-gated on free Basic — see note below)* |
+| `get_gainers_losers` | `/v1/cryptocurrency/trending/gainers-losers` | Top gainers / losers (1h, 24h, 7d, 30d) *(native endpoint plan-gated on Basic; derived live from listings — see note below)* |
 | `search_coin` | `/v1/cryptocurrency/map` | Resolve a symbol to CMC id, slug, rank |
-| `get_ohlcv` | `/v2/cryptocurrency/ohlcv/historical` | Daily OHLCV candles, last N days |
+| `get_ohlcv` | `/v2/cryptocurrency/ohlcv/historical` | Daily OHLCV candles, last N days *(plan-gated on free Basic — see note below)* |
 | `get_global_metrics` | `/v1/global-metrics/quotes/latest` | Total market cap, volume, BTC/ETH dominance |
-| `get_fear_greed` | `/v1/global-metrics/quotes/fear-greed/latest` | Fear & Greed index (0–100 + label) |
+| `get_fear_greed` | `/v3/fear-and-greed/latest` | Fear & Greed index (0–100 + label) |
 | `get_market_brief` | *(composes the above)* | One-call digest: top coins, top mover, Fear & Greed, totals |
 
 Every tool response is stamped `data_source: "live" | "sandbox" | "mock"`, and
 mock responses carry an explicit `mock_notice` — mock numbers can never be
-mistaken for live prices.
+mistaken for live prices. On the free Basic plan, `trending/latest`,
+`trending/gainers-losers` and v2 `ohlcv/historical` return CMC error 1006
+(plan-gated): `get_gainers_losers` derives the same ranking live from
+`listings/latest` and says so in a `note` field, while `get_trending` and
+`get_ohlcv` report themselves as plan-gated instead of crashing. The
+hackathon's Startup upgrade unlocks the native endpoints (the code tries
+native first). Full live findings: `docs/API-NOTES.md`.
 
 ## Project layout
 

@@ -1,0 +1,1 @@
+{"data":[{"id":1,"name":"Bitcoin","symbol":"BTC","slug":"bitcoin","quotes":[{"symbol":"USD","price":62742.75657839819}]},{"id":1027,"name":"Ethereum","symbol":"ETH","slug":"ethereum","quotes":[{"symbol":"USD","price":1758.8061294468826}]}],"status":{"timestamp":"2026-11-18T19:26:55.488Z","error_code":"0","error_message":"","elapsed":2,"credit_count":1}}

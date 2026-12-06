@@ -121,7 +121,7 @@ server.registerTool(
   "get_fear_greed",
   {
     description:
-      "Crypto Fear & Greed index (0–100 + classification like Greed/Fear). Uses CMC endpoint /v1/global-metrics/quotes/fear-greed/latest.",
+      "Crypto Fear & Greed index (0–100 + classification like Greed/Fear). Uses CMC endpoint /v3/fear-and-greed/latest.",
     inputSchema: {
       limit: z.number().int().min(1).max(30).optional().describe("How many recent readings, default 1"),
     },

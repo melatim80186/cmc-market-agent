@@ -8,7 +8,9 @@
  *   GET /v1/cryptocurrency/map
  *   GET /v2/cryptocurrency/ohlcv/historical
  *   GET /v1/global-metrics/quotes/latest
- *   GET /v1/global-metrics/quotes/fear-greed/latest
+ *   GET /v3/fear-and-greed/latest
+ *     (the v1 path /v1/global-metrics/quotes/fear-greed/latest 404s;
+ *      v3 returns one object, not an array, and error_code as "0")
  */
 import type { Config } from "./config.js";
 
@@ -20,6 +22,17 @@ export class CmcError extends Error {
   ) {
     super(message);
     this.name = "CmcError";
+  }
+}
+
+/** CMC error 1006 — the endpoint is not on this API key's plan. */
+export class PlanGatedError extends Error {
+  constructor(public readonly endpoint: string) {
+    super(
+      `CMC plan-gated endpoint (error 1006): ${endpoint} is not included in this API key's plan. ` +
+        `Upgrade the plan on coinmarketcap.com/api to unlock it.`,
+    );
+    this.name = "PlanGatedError";
   }
 }
 
@@ -37,17 +50,23 @@ export class CmcClient {
       signal: AbortSignal.timeout(20_000),
     });
     const body = (await res.json().catch(() => null)) as {
-      status?: { error_code?: number; error_message?: string };
+      // v3 endpoints (e.g. /v3/fear-and-greed/latest) return error_code as
+      // the string "0"; v1/v2 return the number 0. Coerce both.
+      status?: { error_code?: number | string; error_message?: string };
       data?: unknown;
     } | null;
-    if (!res.ok || !body || typeof body.status?.error_code !== "number") {
+    const code = Number(body?.status?.error_code);
+    // Plan-gating (1006) arrives as HTTP 403, so it must be checked before
+    // the generic not-ok guard, or the plan fact is lost behind "HTTP 403".
+    if (code === 1006) throw new PlanGatedError(path);
+    if (!res.ok || !body || Number.isNaN(code)) {
       throw new CmcError(`HTTP ${res.status}`, res.status);
     }
-    if (body.status.error_code !== 0) {
+    if (code !== 0) {
       throw new CmcError(
-        `CMC API error ${body.status.error_code}: ${body.status.error_message ?? "unknown"}`,
+        `CMC API error ${code}: ${body.status?.error_message ?? "unknown"}`,
         res.status,
-        body.status.error_code,
+        code,
       );
     }
     return body.data as T;

@@ -51,7 +51,7 @@ banner reads `● LIVE data via CoinMarketCap API`.
 `tools/call get_market_brief` → invalid input rejected. All green as of
 2026-11-18 (see README for the exact output).
 
-## Live demo (pending)
+## Live demo (pending — keyed run; keyless evidence already captured)
 
 A screen recording of the **live** run (real API call + response, as the
 hackathon requires as visible evidence) is made once a real CMC API key is
@@ -59,3 +59,9 @@ available — that needs a free CMC account signup, a human step. The code
 path is already proven against the real host: with a bad key it reaches
 `pro-api.coinmarketcap.com` and returns a clean `HTTP 401` error, so
 swapping in a valid key is a one-line env change.
+
+Meanwhile, a REAL live (keyless, no-key) call is already captured in
+`docs/LIVE-EVIDENCE.md` — BTC $62,745 / ETH $1,759 at 2026-11-18T19:26:33Z
+via the official Keyless Public API. It proves live data reaches this VM,
+but it is not the full 9-tool keyed demo: runbook for that is
+`DEMO-RUNBOOK.md`.
