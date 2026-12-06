@@ -38,7 +38,11 @@ async function main(): Promise<void> {
   }
 
   section("1. get_quote — /v1/cryptocurrency/quotes/latest (BTC, ETH, SOL)");
-  console.log(JSON.stringify(await tools.getQuote(["BTC", "ETH", "SOL"]), null, 2).slice(0, 1200));
+  const quotes = await tools.getQuote(["BTC", "ETH", "SOL"]);
+  for (const s of ["BTC", "ETH", "SOL"]) {
+    const q = quotes.data[s];
+    if (q) console.log(`  #${q.cmc_rank} ${q.symbol} $${q.quote.USD.price} (${q.quote.USD.percent_change_24h}% 24h)`);
+  }
 
   section("2. get_listings — /v1/cryptocurrency/listings/latest (top 5)");
   const listings = await tools.getListings(5);
@@ -57,8 +61,13 @@ async function main(): Promise<void> {
   console.log("  gainers: " + movers.data.gainers.map((c) => `${c.symbol} ${c.quote.USD.percent_change_24h}%`).join(", "));
   console.log("  losers:  " + movers.data.losers.map((c) => `${c.symbol} ${c.quote.USD.percent_change_24h}%`).join(", "));
 
-  section("5. search_coin — /v1/cryptocurrency/map (\"bitcoin\")");
-  console.log(JSON.stringify(await tools.searchCoin("bitcoin"), null, 2));
+  section("5. search_coin — /v1/cryptocurrency/map (\"BTC\")");
+  const found = await tools.searchCoin("BTC");
+  const ranked = [...found.data].sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9));
+  console.log(`  ${found.data.length} matches for "BTC", top 3 by rank:`);
+  for (const c of ranked.slice(0, 3)) {
+    console.log(`  #${c.rank ?? "unranked"} ${c.name} (${c.symbol}) — id ${c.id}`);
+  }
 
   await gatedSection("6. get_ohlcv — /v2/cryptocurrency/ohlcv/historical (BTC, 7d)", async () => {
     const ohlcv = await tools.getOhlcv("BTC", 7);

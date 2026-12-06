@@ -124,8 +124,8 @@ unlisted to YouTube (or Loom), link must open logged-out.
    brief — live prices, not training data."
 2. (10–55s) `npm run demo` — 7 tools live + 2 plan-gated notes (trending &
    OHLCV need the Startup upgrade — the demo says so on screen, it doesn't
-   crash); pause/scroll on one full JSON response showing
-   `"data_source": "live"`. Say the tool names as they run.
+   crash); pause on the live prices in section 1 and on the small JSON
+   response in section 5 (`search_coin`). Say the tool names as they run.
 3. (55–80s) `npm run ask -- "price of BTC and ETH"` — natural-language answer
    with live numbers.
 4. (80–100s) Show the GitHub repo page (or README) so judges tie the
